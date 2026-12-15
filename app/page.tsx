@@ -18,6 +18,7 @@ import {
   targetTextToCells,
 } from '../lib/subtitles';
 import { analyzeChineseCells } from '../lib/chinese';
+import { fillCellRange, splitCellCharacters } from '../lib/cells';
 import {
   SvpLineMeta,
   SvpProject,
@@ -315,6 +316,9 @@ export default function Home() {
   const midiPreviewStartedAtRef = useRef(0);
   const midiPreviewCursorRef = useRef(0);
   const backgroundRef = useRef<HTMLInputElement>(null);
+  const cellInputRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const composingCellRef = useRef<number | null>(null);
+  const suppressCellChangeRef = useRef<number | null>(null);
   const editorPanelRef = useRef<HTMLElement>(null);
   const lineButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const previewLineRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -902,23 +906,36 @@ export default function Home() {
     flash(willAbsorb ? `已吸收 ${selectedToken.label}，基础建议少一字` : `${selectedToken.label} 已恢复计字`);
   };
 
-  const updateCell = (index: number, value: string, undoLabel = '填写中文词格') => {
-    const character = Array.from(value).slice(-1)[0] ?? '';
+  const focusCell = (index: number) => {
+    window.requestAnimationFrame(() => {
+      const input = cellInputRefs.current[index];
+      if (!input) return;
+      input.focus();
+      input.select();
+    });
+  };
+
+  const writeCells = (index: number, value: string, undoLabel: string) => {
+    const preview = fillCellRange(activeLine.target, index, value);
     updateActiveLine((line) => ({
       ...line,
-      target: line.target.map((cell, cellIndex) => cellIndex === index ? character : cell),
+      target: fillCellRange(line.target, index, value).target,
     }), undoLabel);
+    setSelectedCell(preview.lastIndex);
+    if (cellInputRefs.current[preview.nextIndex]) {
+      focusCell(preview.nextIndex);
+    } else if (cellInputRefs.current[preview.lastIndex]) {
+      focusCell(preview.lastIndex);
+    }
+  };
+
+  const updateCell = (index: number, value: string, undoLabel = '填写中文词格') => {
+    writeCells(index, value, undoLabel);
   };
 
   const pasteCells = (index: number, text: string) => {
-    const characters = Array.from(text.replace(/\s+/g, ''));
-    if (!characters.length) return;
-    updateActiveLine((line) => {
-      const target = [...line.target];
-      characters.forEach((character, offset) => { target[index + offset] = character; });
-      return { ...line, target };
-    }, '粘贴中文歌词');
-    setSelectedCell(index + characters.length - 1);
+    if (!splitCellCharacters(text).length) return;
+    writeCells(index, text, '粘贴中文歌词');
   };
 
   const addSustain = () => {
@@ -1985,14 +2002,42 @@ export default function Home() {
                 <label className={`lyric-cell ${cell === '—' ? 'sustain' : ''} ${chinesePronunciation.cells[index]?.rhyme ? 'rhyme' : ''} ${selectedCell === index ? 'selected' : ''}`} key={`${activeLine.id}-${index}`} onClick={() => setSelectedCell(index)}>
                   <span>{String(index + 1).padStart(2, '0')}</span>
                   <input
+                    ref={(element) => { cellInputRefs.current[index] = element; }}
                     aria-label={`第 ${index + 1} 格`}
                     value={cell}
-                    onFocus={() => setSelectedCell(index)}
-                    onChange={(event) => updateCell(index, event.target.value)}
+                    onFocus={(event) => { setSelectedCell(index); event.currentTarget.select(); }}
+                    onCompositionStart={() => {
+                      composingCellRef.current = index;
+                      suppressCellChangeRef.current = null;
+                    }}
+                    onCompositionEnd={(event) => {
+                      if (composingCellRef.current !== index) return;
+                      composingCellRef.current = null;
+                      suppressCellChangeRef.current = index;
+                      writeCells(index, event.currentTarget.value, '填写中文词格');
+                      window.setTimeout(() => {
+                        if (suppressCellChangeRef.current === index) suppressCellChangeRef.current = null;
+                      }, 0);
+                    }}
+                    onChange={(event) => {
+                      if (composingCellRef.current === index) return;
+                      if (suppressCellChangeRef.current === index) {
+                        suppressCellChangeRef.current = null;
+                        return;
+                      }
+                      updateCell(index, event.target.value);
+                    }}
                     onPaste={(event) => { event.preventDefault(); pasteCells(index, event.clipboardData.getData('text')); }}
                     onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
-                      if (event.key === 'ArrowRight') setSelectedCell(Math.min(index + 1, activeLine.target.length - 1));
-                      if (event.key === 'ArrowLeft') setSelectedCell(Math.max(index - 1, 0));
+                      if (event.nativeEvent.isComposing) return;
+                      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+                        event.preventDefault();
+                        const nextIndex = event.key === 'ArrowRight'
+                          ? Math.min(index + 1, activeLine.target.length - 1)
+                          : Math.max(index - 1, 0);
+                        setSelectedCell(nextIndex);
+                        focusCell(nextIndex);
+                      }
                     }}
                   />
                   {chinesePronunciation.cells[index] && <small className="cell-pinyin">{chinesePronunciation.cells[index]?.syllable}</small>}
