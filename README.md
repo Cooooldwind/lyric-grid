@@ -1,5 +1,17 @@
 # 词搭子 · 中文翻填助手
 
+## 如何打开
+
+| 方式 | 操作 | 依赖 |
+| --- | --- | --- |
+| 打开已构建产物 | 双击 `打开静态版.bat` | 只需 Node.js |
+| 完整版本地运行 | 双击 `启动本地版.bat`（等同 `npm run dev`） | 需先 `npm install` |
+| 线上版 | 访问 https://beiai-sama.github.io/lyric-grid/ | 无需本地环境 |
+
+- 静态版脚本把 `out/` 挂在 `/lyric-grid/` 路径下启动本地服务，并自动打开浏览器；关闭黑窗口即停止。
+- 直接双击 `out/index.html` 无法使用：静态版资源使用绝对路径 `/lyric-grid/`，必须通过上面的脚本或 Web 服务器访问。
+- 修改代码后需重新执行 `npm run build:static` 才会更新 `out/`。
+
 ## GitHub Pages 静态版
 
 运行 `npm run build:static` 输出到 `out/`。GitHub Pages 工作流会在 main 更新后构建和部署。页面路径为 `/lyric-grid/`，换仓库名称时需同步修改 `vite.static.config.ts` 中的 base。
