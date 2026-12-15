@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 打开已构建产物 | 双击 `打开静态版.bat` | 只需 Node.js |
 | 完整版本地运行 | 双击 `启动本地版.bat`（等同 `npm run dev`） | 需先 `npm install` |
-| 线上版 | 访问 https://beiai-sama.github.io/lyric-grid/ | 无需本地环境 |
+| 线上版 | 访问 https://cooooldwind.github.io/lyric-grid/ | 无需本地环境 |
 
 - 静态版脚本把 `out/` 挂在 `/lyric-grid/` 路径下启动本地服务，并自动打开浏览器；关闭黑窗口即停止。
 - 直接双击 `out/index.html` 无法使用：静态版资源使用绝对路径 `/lyric-grid/`，必须通过上面的脚本或 Web 服务器访问。
@@ -14,7 +14,7 @@
 
 ## GitHub Pages 静态版
 
-运行 `npm run build:static` 输出到 `out/`。GitHub Pages 工作流会在 main 更新后构建和部署。页面路径为 `/lyric-grid/`，换仓库名称时需同步修改 `vite.static.config.ts` 中的 base。
+运行 `npm run build:static` 输出到 `out/`。仓库自带的 GitHub Actions 会在推送到 `main` 后自动重建并部署到 GitHub Pages 的 `/lyric-grid/` 路径（使用 `Cooooldwind/lyric-grid` 这个仓库名；换仓库名称时需同步修改 `vite.static.config.ts` 中的 base）。
 
 静态版保留浏览器本地编辑和导入功能。AI 在浏览器直接请求用户配置的智谱官方接口，仍保留任务限制和提示词；如果官方接口不允许跨域，请求会失败，静态托管不提供代理。密钥由用户自行填写，不内置在发布文件中。换网站后，原域名浏览器存储不会自动迁移，请先在旧站导出工程，再在新站导入。
 
@@ -48,7 +48,7 @@ npm run dev
 ## 源码位置
 
 - `app/page.tsx`：主要工作台和交互。
-- `app/globals.css`：全局样式、配色和外观。
+- `app/globals.css`：全局样式、浅色半透明卡片配色和博客同款壁纸。
 - `app/lab.tsx`：实验室。
 - `lib/`：发音、拼音、字幕、SVP、MIDI、VOCALOID 工程处理及导出。
 - `app/api/ai/route.ts`：AI 请求接口。

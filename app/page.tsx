@@ -108,40 +108,12 @@ type UndoSnapshot = {
   followLyrics: boolean;
 };
 
-type SurfaceStyle = 'solid' | 'frosted' | 'liquid';
-
-type ThemeConfig = {
-  accent: string;
-  background: string;
-  panel: string;
-  backgroundImage: string;
-  backgroundName: string;
-  backgroundOpacity: number;
-  backgroundDim: number;
-  surfaceStyle: SurfaceStyle;
-  glassOpacity: number;
-  glassBlur: number;
-};
-
 type AiTask = 'translate' | 'rhyme' | 'imagery' | 'music';
 type AiGatePhase = 'locked' | 'unlocking';
 
 type AiConfig = {
   endpoint: string;
   model: string;
-};
-
-const defaultTheme: ThemeConfig = {
-  accent: '#c8f36b',
-  background: '#0d1214',
-  panel: '#151b1d',
-  backgroundImage: '',
-  backgroundName: '',
-  backgroundOpacity: 0.72,
-  backgroundDim: 0.28,
-  surfaceStyle: 'solid',
-  glassOpacity: 0.58,
-  glassBlur: 22,
 };
 
 const defaultAiConfig: AiConfig = {
@@ -190,7 +162,6 @@ const seedLines: LyricLine[] = [
 const languageLabel = { ja: '日语', en: '英语', mixed: '日英混合', zh: '中文' } as const;
 const storageKey = 'lyric-grid-project-v1';
 const tutorialStorageKey = 'lyric-grid-tutorial-dismissed-v1';
-const themeStorageKey = 'lyric-grid-theme-v1';
 const aiStorageKey = 'lyric-grid-ai-config-v1';
 const aiOathStorageKey = 'lyric-grid-ai-oath-v1';
 const aiOathText = '我不会使用AI生成歌词';
@@ -224,35 +195,12 @@ async function readLyricFile(file: File): Promise<string> {
   }
 }
 
-async function compressBackground(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) throw new Error('请选择图片文件');
-  if (file.size > 12 * 1024 * 1024) throw new Error('背景图片请控制在 12MB 以内');
-  const source = URL.createObjectURL(file);
-  try {
-    const image = new Image();
-    await new Promise<void>((resolve, reject) => {
-      image.onload = () => resolve();
-      image.onerror = () => reject(new Error('这张图片无法读取'));
-      image.src = source;
-    });
-    const scale = Math.min(1, 1920 / image.naturalWidth, 1200 / image.naturalHeight);
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('浏览器无法处理这张图片');
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/webp', 0.78);
-  } finally {
-    URL.revokeObjectURL(source);
-  }
-}
-
 export default function Home() {
   const [lines, setLines] = useState<LyricLine[]>(seedLines);
   const [activeId, setActiveId] = useState('sample-3');
   const [projectTitle, setProjectTitle] = useState('未命名翻填工程');
   const [selectedCell, setSelectedCell] = useState(5);
+  const [composingCell, setComposingCell] = useState<{ index: number; value: string } | null>(null);
   const [selectedTokenId, setSelectedTokenId] = useState('');
   const [showKana, setShowKana] = useState(false);
   const [editingPronunciation, setEditingPronunciation] = useState(false);
@@ -275,8 +223,6 @@ export default function Home() {
   const [selectedVocaloidNoteId, setSelectedVocaloidNoteId] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewShowPronunciation, setPreviewShowPronunciation] = useState(true);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [theme, setTheme] = useState<ThemeConfig>(defaultTheme);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiGateOpen, setAiGateOpen] = useState(false);
   const [aiGatePhase, setAiGatePhase] = useState<AiGatePhase>('locked');
@@ -315,10 +261,9 @@ export default function Home() {
   const midiPreviewOffsetRef = useRef(0);
   const midiPreviewStartedAtRef = useRef(0);
   const midiPreviewCursorRef = useRef(0);
-  const backgroundRef = useRef<HTMLInputElement>(null);
   const cellInputRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const composingCellRef = useRef<number | null>(null);
-  const suppressCellChangeRef = useRef<number | null>(null);
+  const composingCellRef = useRef<{ index: number; value: string } | null>(null);
+  const suppressCellChangeRef = useRef<{ index: number; value: string } | null>(null);
   const editorPanelRef = useRef<HTMLElement>(null);
   const lineButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const previewLineRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -362,16 +307,6 @@ export default function Home() {
   const aiOathMatched = aiOathInput.trim() === aiOathText;
   const aiOathProgress = Array.from(aiOathText).findIndex((character, index) => aiOathInput[index] !== character);
   const aiOathMatchedLength = aiOathProgress === -1 ? Math.min(aiOathInput.length, aiOathText.length) : aiOathProgress;
-  const themeStyle = useMemo(() => ({
-    '--lime': theme.accent,
-    '--background': theme.background,
-    '--panel': theme.panel,
-    '--custom-bg-image': theme.backgroundImage ? `url(${JSON.stringify(theme.backgroundImage)})` : 'none',
-    '--custom-bg-opacity': String(theme.backgroundOpacity),
-    '--background-dim': String(theme.backgroundDim),
-    '--glass-opacity': `${Math.round(theme.glassOpacity * 100)}%`,
-    '--glass-blur': `${theme.glassBlur}px`,
-  }) as CSSProperties, [theme]);
   const activeSvpPitchRange = useMemo(() => {
     const pitches = activeLine?.svp?.notes.map((note) => note.pitch) ?? [];
     return {
@@ -486,14 +421,6 @@ export default function Home() {
           window.localStorage.removeItem(storageKey);
         }
       }
-      const savedTheme = window.localStorage.getItem(themeStorageKey);
-      if (savedTheme) {
-        try {
-          setTheme({ ...defaultTheme, ...JSON.parse(savedTheme) as Partial<ThemeConfig> });
-        } catch {
-          window.localStorage.removeItem(themeStorageKey);
-        }
-      }
       const savedAiConfig = window.localStorage.getItem(aiStorageKey);
       if (savedAiConfig) {
         try {
@@ -529,15 +456,6 @@ export default function Home() {
       console.warn('The imported note timeline is too large for localStorage; the lyric draft was saved without project notes.');
     }
   }, [activeId, hydrated, lines, projectTitle]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(themeStorageKey, JSON.stringify(theme));
-    } catch {
-      console.warn('The custom background is too large for localStorage and will only remain visible in this session.');
-    }
-  }, [hydrated, theme]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -1587,23 +1505,6 @@ export default function Home() {
     if (audioRef.current) audioRef.current.playbackRate = value;
   };
 
-  const handleBackground = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-    event.target.value = '';
-    try {
-      const backgroundImage = await compressBackground(file);
-      setTheme((current) => ({ ...current, backgroundImage, backgroundName: file.name }));
-      flash('背景只保存在这台设备');
-    } catch (error) {
-      flash(error instanceof Error ? error.message : '背景图片读取失败');
-    }
-  };
-
-  const applyThemePreset = (accent: string, background: string, panel: string) => {
-    setTheme((current) => ({ ...current, accent, background, panel }));
-  };
-
   const openAiAssistant = () => {
     if (aiOathAccepted) {
       setAiOpen(true);
@@ -1689,11 +1590,10 @@ export default function Home() {
   if (!activeLine) return null;
 
   return (
-    <main className="app-shell" data-surface={theme.surfaceStyle} style={themeStyle}>
+    <main className="app-shell" data-surface="frosted">
       <input ref={svpRef} type="file" accept=".svp,application/json" onChange={handleSvp} hidden />
       <input ref={midiRef} type="file" accept=".mid,.midi,audio/midi,audio/x-midi" onChange={handleMidi} hidden />
       <input ref={vocaloidRef} type="file" accept=".vsqx,.vpr" onChange={handleVocaloid} hidden />
-      <input ref={backgroundRef} type="file" accept="image/*" onChange={handleBackground} hidden />
       <header className="topbar">
         <div className="brand" aria-label="词搭子 Lyric Grid">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /></span>
@@ -1711,7 +1611,6 @@ export default function Home() {
           <button className="button lab-open-button" onClick={() => setLabOpen(true)}><span>⚗</span> 实验室 <em>β</em></button>
           <button className="button button-quiet" onClick={openGlobalPreview}>全局预览</button>
           <button className="button button-ai" onClick={openAiAssistant}>✦ AI 参谋</button>
-          <button className="button button-quiet" onClick={() => setAppearanceOpen(true)}>外观</button>
           <div className="top-import-menu" ref={importMenuRef}>
             <button className={`button import-menu-trigger ${importMenuOpen ? 'active' : ''}`} aria-haspopup="menu" aria-expanded={importMenuOpen} onClick={() => setImportMenuOpen((value) => !value)}>导入 <span>⌄</span></button>
             {importMenuOpen && (
@@ -2004,25 +1903,43 @@ export default function Home() {
                   <input
                     ref={(element) => { cellInputRefs.current[index] = element; }}
                     aria-label={`第 ${index + 1} 格`}
-                    value={cell}
+                    value={composingCell?.index === index ? composingCell.value : cell}
                     onFocus={(event) => { setSelectedCell(index); event.currentTarget.select(); }}
-                    onCompositionStart={() => {
-                      composingCellRef.current = index;
+                    onCompositionStart={(event) => {
+                      const current = { index, value: event.currentTarget.value };
+                      composingCellRef.current = current;
+                      setComposingCell(current);
                       suppressCellChangeRef.current = null;
                     }}
                     onCompositionEnd={(event) => {
-                      if (composingCellRef.current !== index) return;
+                      if (composingCellRef.current?.index !== index) return;
+                      const value = event.currentTarget.value || composingCellRef.current.value;
                       composingCellRef.current = null;
-                      suppressCellChangeRef.current = index;
-                      writeCells(index, event.currentTarget.value, '填写中文词格');
+                      setComposingCell(null);
+                      suppressCellChangeRef.current = { index, value };
                       window.setTimeout(() => {
-                        if (suppressCellChangeRef.current === index) suppressCellChangeRef.current = null;
+                        if (suppressCellChangeRef.current?.index === index) suppressCellChangeRef.current = null;
                       }, 0);
+                      writeCells(index, value, '填写中文词格');
                     }}
                     onChange={(event) => {
-                      if (composingCellRef.current === index) return;
-                      if (suppressCellChangeRef.current === index) {
+                      const composing = composingCellRef.current;
+                      if (composing?.index === index && (event.nativeEvent as InputEvent).isComposing) {
+                        const current = { index, value: event.target.value };
+                        composingCellRef.current = current;
+                        setComposingCell(current);
+                        return;
+                      }
+                      const suppressed = suppressCellChangeRef.current;
+                      if (suppressed?.index === index && suppressed.value === event.target.value) {
                         suppressCellChangeRef.current = null;
+                        return;
+                      }
+                      if (suppressed?.index === index) suppressCellChangeRef.current = null;
+                      if (composing?.index === index) {
+                        composingCellRef.current = null;
+                        setComposingCell(null);
+                        writeCells(index, event.target.value, '填写中文词格');
                         return;
                       }
                       updateCell(index, event.target.value);
@@ -2142,69 +2059,6 @@ export default function Home() {
                 );
               })}
             </div>
-          </section>
-        </div>
-      )}
-
-      {appearanceOpen && (
-        <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setAppearanceOpen(false); }}>
-          <section className="appearance-modal" role="dialog" aria-modal="true" aria-labelledby="appearance-title">
-            <button className="modal-close" aria-label="关闭外观设置" onClick={() => setAppearanceOpen(false)}>×</button>
-            <span className="eyebrow">只装饰你的工作台</span>
-            <h2 id="appearance-title">自定义配色与背景</h2>
-            <p>颜色和图片仅保存在这台设备，不会上传。玻璃模式能让背景真正透出来。</p>
-
-            <div className="appearance-group-heading">
-              <div><strong>界面材质</strong><small>只改变面板质感，不会影响词格内容</small></div>
-              <span>{theme.surfaceStyle === 'liquid' ? '液态玻璃' : theme.surfaceStyle === 'frosted' ? '柔和磨砂' : '清晰实色'}</span>
-            </div>
-            <div className="material-options" aria-label="界面材质">
-              <button className={theme.surfaceStyle === 'solid' ? 'selected' : ''} aria-pressed={theme.surfaceStyle === 'solid'} onClick={() => setTheme((current) => ({ ...current, surfaceStyle: 'solid' }))}>
-                <i className="material-swatch solid"><b /></i><span><strong>清晰实色</strong><small>文字最清楚</small></span>
-              </button>
-              <button className={theme.surfaceStyle === 'frosted' ? 'selected' : ''} aria-pressed={theme.surfaceStyle === 'frosted'} onClick={() => setTheme((current) => ({ ...current, surfaceStyle: 'frosted', glassOpacity: Math.max(current.glassOpacity, 0.68), glassBlur: Math.max(current.glassBlur, 16) }))}>
-                <i className="material-swatch frosted"><b /></i><span><strong>柔和磨砂</strong><small>背景若隐若现</small></span>
-              </button>
-              <button className={theme.surfaceStyle === 'liquid' ? 'selected' : ''} aria-pressed={theme.surfaceStyle === 'liquid'} onClick={() => setTheme((current) => ({ ...current, surfaceStyle: 'liquid', glassOpacity: Math.min(current.glassOpacity, 0.58), glassBlur: Math.max(current.glassBlur, 22), backgroundOpacity: Math.max(current.backgroundOpacity, 0.78) }))}>
-                <i className="material-swatch liquid"><b /></i><span><strong>液态玻璃</strong><small>最能看清背景</small></span>
-              </button>
-            </div>
-
-            <div className="theme-presets" aria-label="主题预设">
-              <button className="theme-preset lime" onClick={() => applyThemePreset('#c8f36b', '#0d1214', '#151b1d')}><i /><span>酸橙夜</span></button>
-              <button className="theme-preset sakura" onClick={() => applyThemePreset('#ff91bb', '#130f15', '#1c161f')}><i /><span>樱花黑</span></button>
-              <button className="theme-preset ocean" onClick={() => applyThemePreset('#66e2dc', '#091315', '#101d20')}><i /><span>深海青</span></button>
-              <button className="theme-preset violet" onClick={() => applyThemePreset('#b99cff', '#100e17', '#191624')}><i /><span>夜紫</span></button>
-            </div>
-
-            <div className="color-controls">
-              <label><span>强调色</span><input type="color" value={theme.accent} onChange={(event) => setTheme((current) => ({ ...current, accent: event.target.value }))} /><code>{theme.accent}</code></label>
-              <label><span>底色</span><input type="color" value={theme.background} onChange={(event) => setTheme((current) => ({ ...current, background: event.target.value }))} /><code>{theme.background}</code></label>
-              <label><span>卡片色</span><input type="color" value={theme.panel} onChange={(event) => setTheme((current) => ({ ...current, panel: event.target.value }))} /><code>{theme.panel}</code></label>
-            </div>
-
-            <div className="background-setting">
-              <div className="background-preview" style={{ backgroundImage: theme.backgroundImage ? `url(${JSON.stringify(theme.backgroundImage)})` : undefined }}><span>{theme.backgroundImage ? '当前背景' : '还没有背景图'}</span></div>
-              <div>
-                <strong>自定义背景图片</strong>
-                <small>{theme.backgroundName || '支持常见图片格式，自动压缩后保存在浏览器'}</small>
-                <span><button onClick={() => backgroundRef.current?.click()}>选择图片</button>{theme.backgroundImage && <button className="quiet" onClick={() => setTheme((current) => ({ ...current, backgroundImage: '', backgroundName: '' }))}>移除</button>}</span>
-              </div>
-            </div>
-            <div className="appearance-range-grid">
-              <label className="opacity-control"><span>背景清晰度 <b>{Math.round(theme.backgroundOpacity * 100)}%</b></span><input type="range" min="0.1" max="1" step="0.05" value={theme.backgroundOpacity} onChange={(event) => setTheme((current) => ({ ...current, backgroundOpacity: Number(event.target.value) }))} /><small>越高越接近原图</small></label>
-              <label className="opacity-control"><span>背景压暗 <b>{Math.round(theme.backgroundDim * 100)}%</b></span><input type="range" min="0" max="0.75" step="0.05" value={theme.backgroundDim} onChange={(event) => setTheme((current) => ({ ...current, backgroundDim: Number(event.target.value) }))} /><small>字看不清时再调高</small></label>
-            </div>
-            {theme.surfaceStyle !== 'solid' && (
-              <div className="glass-controls">
-                <div className="appearance-group-heading compact"><div><strong>玻璃调校</strong><small>可以一边拖动，一边看后面的工作台</small></div></div>
-                <div className="appearance-range-grid">
-                  <label className="opacity-control"><span>玻璃浓度 <b>{Math.round(theme.glassOpacity * 100)}%</b></span><input type="range" min="0.25" max="0.9" step="0.05" value={theme.glassOpacity} onChange={(event) => setTheme((current) => ({ ...current, glassOpacity: Number(event.target.value) }))} /><small>越低越透明</small></label>
-                  <label className="opacity-control"><span>玻璃模糊 <b>{theme.glassBlur}px</b></span><input type="range" min="6" max="36" step="2" value={theme.glassBlur} onChange={(event) => setTheme((current) => ({ ...current, glassBlur: Number(event.target.value) }))} /><small>越低越能辨认背景细节</small></label>
-                </div>
-              </div>
-            )}
-            <div className="modal-actions"><button onClick={() => setTheme(defaultTheme)}>恢复默认</button><button className="analyze-button" onClick={() => setAppearanceOpen(false)}>应用外观</button></div>
           </section>
         </div>
       )}
